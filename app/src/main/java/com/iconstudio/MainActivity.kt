@@ -257,6 +257,14 @@ private fun IconStudioApp() {
                         }
                         layers.filter { it.visible }.forEach { layer -> layer.marks.forEach { drawMark(it) } }
                         activeMark?.let { drawMark(it) }
+                        if (tool == Tool.NODE) {
+                            val layerMarks = layers[activeLayer].marks
+                            val index = if (selectedNodeMark >= 0) selectedNodeMark else layerMarks.indexOfLast { it.tool == Tool.BEZIER || it.tool == Tool.PEN || it.tool == Tool.LINE }
+                            layerMarks.getOrNull(index)?.points?.forEach { point ->
+                                drawCircle(Color(0xFF2563EB), 6f, point)
+                                drawCircle(Color.White, 2.5f, point)
+                            }
+                        }
                     }
                 }
                 Column(Modifier.align(Alignment.BottomEnd).padding(10.dp), horizontalAlignment = Alignment.End) {
