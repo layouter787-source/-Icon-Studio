@@ -56,7 +56,7 @@ import org.json.JSONObject
 import kotlin.math.min
 import com.caverock.androidsvg.SVG
 
-enum class Tool { PEN, LINE, RECT, CIRCLE, ERASER, TEXT, BEZIER, NODE }
+enum class Tool { PEN, LINE, RECT, CIRCLE, ERASER, TEXT, BEZIER, NODE, MOVE }
 data class Mark(val points: List<Offset>, val color: Color, val width: Float, val tool: Tool, val text: String? = null, val bitmap: Bitmap? = null, val endColor: Color? = null, val filled: Boolean = false)
 data class Layer(val name: String, val marks: List<Mark>, val visible: Boolean = true)
 
@@ -88,6 +88,8 @@ private fun IconStudioApp() {
     var fillShapes by remember { mutableStateOf(false) }
     var selectedNodeMark by remember { mutableIntStateOf(-1) }
     var selectedNode by remember { mutableIntStateOf(-1) }
+    var selectedMoveMark by remember { mutableIntStateOf(-1) }
+    var moveLastPoint by remember { mutableStateOf(Offset.Zero) }
     var showRenameLayer by remember { mutableStateOf(false) }
     var renameLayerIndex by remember { mutableIntStateOf(-1) }
     var renameLayerDraft by remember { mutableStateOf("") }
@@ -199,8 +201,8 @@ private fun IconStudioApp() {
                 Tool.entries.forEach { t ->
                     val selected = tool == t
                     FilledTonalButton(onClick = { tool = t; if (t == Tool.TEXT) showTextDialog = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp), colors = ButtonDefaults.filledTonalButtonColors(containerColor = if (selected) Color(0xFFDBEAFE) else Color.White, contentColor = if (selected) Color(0xFF1D4ED8) else Color(0xFF475467))) {
-                        Icon(when(t) { Tool.PEN -> Icons.Default.Edit; Tool.LINE -> Icons.Default.ShowChart; Tool.RECT -> Icons.Default.Rectangle; Tool.CIRCLE -> Icons.Default.Circle; Tool.ERASER -> Icons.Default.AutoFixNormal; Tool.TEXT -> Icons.Default.TextFields; Tool.BEZIER -> Icons.Default.Gesture; Tool.NODE -> Icons.Default.ControlPoint }, null, Modifier.size(17.dp))
-                        Spacer(Modifier.width(4.dp)); Text(when(t) { Tool.PEN -> "Traço"; Tool.LINE -> "Linha"; Tool.RECT -> "Retângulo"; Tool.CIRCLE -> "Círculo"; Tool.ERASER -> "Borracha"; Tool.TEXT -> "Texto"; Tool.BEZIER -> "Curva"; Tool.NODE -> "Nós" }, fontSize = 11.sp)
+                        Icon(when(t) { Tool.PEN -> Icons.Default.Edit; Tool.LINE -> Icons.Default.ShowChart; Tool.RECT -> Icons.Default.Rectangle; Tool.CIRCLE -> Icons.Default.Circle; Tool.ERASER -> Icons.Default.AutoFixNormal; Tool.TEXT -> Icons.Default.TextFields; Tool.BEZIER -> Icons.Default.Gesture; Tool.NODE -> Icons.Default.ControlPoint; Tool.MOVE -> Icons.Default.OpenWith }, null, Modifier.size(17.dp))
+                        Spacer(Modifier.width(4.dp)); Text(when(t) { Tool.PEN -> "Traço"; Tool.LINE -> "Linha"; Tool.RECT -> "Retângulo"; Tool.CIRCLE -> "Círculo"; Tool.ERASER -> "Borracha"; Tool.TEXT -> "Texto"; Tool.BEZIER -> "Curva"; Tool.NODE -> "Nós"; Tool.MOVE -> "Mover" }, fontSize = 11.sp)
                     }
                 }
             }
@@ -220,6 +222,22 @@ private fun IconStudioApp() {
                                     selectedNode = nearest
                                 }
                             }
+                        } else if (tool == Tool.MOVE) {
+                            val marks = layers[activeLayer].marks
+                            val index = marks.indices.reversed().firstOrNull { markIndex ->
+                                val mark = marks[markIndex]
+                                val pts = mark.points
+                                if (pts.isEmpty()) false else {
+                                    val left = pts.minOf { it.x } - 24f
+                                    val right = pts.maxOf { it.x } + if (mark.text != null) mark.width * (mark.text.length + 1) else 24f
+                                    val top = pts.minOf { it.y } - 32f
+                                    val bottom = pts.maxOf { it.y } + 32f
+                                    q.x in left..right && q.y in top..bottom
+                                }
+                            }
+                            selectedMoveMark = index ?: -1
+                            moveLastPoint = q
+                            if (selectedMoveMark >= 0) snapshot()
                         } else if (tool != Tool.TEXT) {
                             activeMark = Mark(listOf(q), if (tool == Tool.ERASER) Color.Transparent else color,
                                 if (tool == Tool.ERASER) brushSize*2.5f else brushSize, tool,
@@ -236,11 +254,21 @@ private fun IconStudioApp() {
                             val newMarks = oldLayer.marks.toMutableList()
                             newMarks[selectedNodeMark] = oldMark.copy(points = pts)
                             layers[activeLayer] = oldLayer.copy(marks = newMarks)
+                        } else if (tool == Tool.MOVE && selectedMoveMark >= 0) {
+                            val delta = q - moveLastPoint
+                            val oldLayer = layers[activeLayer]
+                            val oldMark = oldLayer.marks[selectedMoveMark]
+                            val moved = oldMark.copy(points = oldMark.points.map { it + delta })
+                            val newMarks = oldLayer.marks.toMutableList()
+                            newMarks[selectedMoveMark] = moved
+                            layers[activeLayer] = oldLayer.copy(marks = newMarks)
+                            moveLastPoint = q
                         } else {
                             activeMark = activeMark?.let { it.copy(points = it.points + q) }
                         }
                     }, onDragEnd = {
                         if (tool == Tool.NODE) { selectedNodeMark = -1; selectedNode = -1 }
+                        else if (tool == Tool.MOVE) { /* keep selection for duplicate/delete */ }
                         else finishMark()
                     })
                 }) {
@@ -257,6 +285,16 @@ private fun IconStudioApp() {
                         }
                         layers.filter { it.visible }.forEach { layer -> layer.marks.forEach { drawMark(it) } }
                         activeMark?.let { drawMark(it) }
+                        if (tool == Tool.MOVE && selectedMoveMark in layers[activeLayer].marks.indices) {
+                            val selected = layers[activeLayer].marks[selectedMoveMark]
+                            if (selected.points.isNotEmpty()) {
+                                val left = selected.points.minOf { it.x } - 6f
+                                val top = selected.points.minOf { it.y } - 6f
+                                val right = selected.points.maxOf { it.x } + 6f
+                                val bottom = selected.points.maxOf { it.y } + 6f
+                                drawRect(Color(0xFF2563EB), Offset(left, top), Size(right-left, bottom-top), style = DrawStroke(width = 2f))
+                            }
+                        }
                         if (tool == Tool.NODE) {
                             val layerMarks = layers[activeLayer].marks
                             val index = if (selectedNodeMark >= 0) selectedNodeMark else layerMarks.indexOfLast { it.tool == Tool.BEZIER || it.tool == Tool.PEN || it.tool == Tool.LINE }
@@ -297,6 +335,22 @@ private fun IconStudioApp() {
                         Checkbox(checked = fillShapes, onCheckedChange = { fillShapes = it })
                         Text("Preencher formas", fontSize = 11.sp)
                     }
+                }
+                if (selectedMoveMark in layers[activeLayer].marks.indices) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        snapshot()
+                        val layer = layers[activeLayer]
+                        val source = layer.marks[selectedMoveMark]
+                        val copy = source.copy(points = source.points.map { Offset(it.x + 16f, it.y + 16f) })
+                        layers[activeLayer] = layer.copy(marks = layer.marks + copy)
+                        selectedMoveMark = layers[activeLayer].marks.lastIndex
+                    }) { Icon(Icons.Default.ContentCopy, null); Text("Duplicar") }
+                    TextButton(onClick = {
+                        snapshot()
+                        val layer = layers[activeLayer]
+                        layers[activeLayer] = layer.copy(marks = layer.marks.filterIndexed { index, _ -> index != selectedMoveMark })
+                        selectedMoveMark = -1
+                    }) { Icon(Icons.Default.DeleteOutline, null); Text("Eliminar seleção") }
                 }
                 if (gradientEnabled) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Cor final", fontSize = 11.sp, color = Color(0xFF667085))
