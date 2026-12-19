@@ -294,7 +294,12 @@ object AdvancedExport {
                 put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
-            val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            val collection = if (folder.startsWith("Pictures/")) {
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            } else {
+                MediaStore.Files.getContentUri("external")
+            }
+            val uri = context.contentResolver.insert(collection, values)
                 ?: error("Não foi possível criar o ficheiro")
             try {
                 context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
