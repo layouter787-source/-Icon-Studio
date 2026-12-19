@@ -238,14 +238,20 @@ private fun IconStudioApp() {
                         q = Offset((q.x - 256f) / zoom + 256f, (q.y - 256f) / zoom + 256f)
                         if (tool == Tool.NODE) {
                             val marks = layers[activeLayer].marks
-                            val index = marks.indexOfLast { it.tool == Tool.BEZIER || it.tool == Tool.PEN || it.tool == Tool.LINE }
-                            if (index >= 0) {
-                                val nearest = marks[index].points.indices.minByOrNull { marks[index].points[it].minus(q).getDistance() } ?: -1
-                                if (nearest >= 0 && marks[index].points[nearest].minus(q).getDistance() < 36f) {
-                                    snapshot()
-                                    selectedNodeMark = index
-                                    selectedNode = nearest
-                                }
+                            val candidate = marks.withIndex()
+                                .filter { it.value.tool == Tool.BEZIER || it.value.tool == Tool.PEN || it.value.tool == Tool.LINE }
+                                .flatMap { entry ->
+                                    entry.value.points.mapIndexed { pointIndex, point ->
+                                        Triple(entry.index, pointIndex, point.minus(q).getDistance())
+                                    }
+                                }.minByOrNull { it.third }
+                            if (candidate != null && candidate.third < 36f) {
+                                snapshot()
+                                selectedNodeMark = candidate.first
+                                selectedNode = candidate.second
+                            } else {
+                                selectedNodeMark = -1
+                                selectedNode = -1
                             }
                         } else if (tool == Tool.MOVE) {
                             val marks = layers[activeLayer].marks
