@@ -7,6 +7,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
@@ -58,9 +60,15 @@ object AdvancedExport {
                 append("<g")
                 if (filterName.isNotEmpty()) append(" style=\"filter:$filterName\"")
                 append(">")
+                var gradientCounter = 0
                 layers.filter { it.visible }.forEach { layer ->
-                    layer.marks.forEach { mark ->
+                    layer.marks.forEach markLoop@{ mark ->
                         val pts = mark.points
+                        val paintColor = if (mark.endColor != null) {
+                            val id = "gradient${gradientCounter++}"
+                            append("<defs><linearGradient id=\"$id\"><stop offset=\"0%\" stop-color=\"${hex(mark.color)}\"/><stop offset=\"100%\" stop-color=\"${hex(mark.endColor)}\"/></linearGradient></defs>")
+                            "url(#$id)"
+                        } else hex(mark.color)
                         if (mark.bitmap != null && pts.isNotEmpty()) {
                             val image = ByteArrayOutputStream().use { out ->
                                 mark.bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
@@ -70,30 +78,41 @@ object AdvancedExport {
                             val b = pts.getOrNull(1) ?: Offset(a.x + 128f, a.y + 128f)
                             val x = min(a.x, b.x); val y = min(a.y, b.y)
                             append("<image x=\"$x\" y=\"$y\" width=\"${abs(b.x-a.x)}\" height=\"${abs(b.y-a.y)}\" xlink:href=\"data:image/png;base64,$image\"/>")
-                            return@forEach
+                            return@markLoop
                         }
                         if (mark.text != null && pts.isNotEmpty()) {
-                            append("<text x=\"${pts[0].x}\" y=\"${pts[0].y}\" font-size=\"${mark.width}\" fill=\"${hex(mark.color)}\">${xml(mark.text)}</text>")
-                            return@forEach
+                            append("<text x=\"${pts[0].x}\" y=\"${pts[0].y}\" font-size=\"${mark.width}\" fill=\"$paintColor\">${xml(mark.text)}</text>")
+                            return@markLoop
                         }
-                        if (pts.isEmpty()) return@forEach
-                        val color = if (mark.tool == Tool.ERASER) "#ffffff" else hex(mark.color)
-                        val width = mark.width
+                        if (pts.isEmpty()) return@markLoop
+                        val strokeWidth = mark.width
                         when (mark.tool) {
-                            Tool.PEN, Tool.ERASER -> {
-                                val d = pts.joinToString(" ") { p -> "${if (p == pts.first()) "M" else "L"} ${p.x} ${p.y}" }
-                                append("<path d=\"$d\" fill=\"none\" stroke=\"$color\" stroke-width=\"$width\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>")
+                            Tool.PEN, Tool.ERASER, Tool.BEZIER -> {
+                                val stroke = if (mark.tool == Tool.ERASER) "#ffffff" else paintColor
+                                val d = if (mark.tool == Tool.BEZIER && pts.size > 2) {
+                                    buildString {
+                                        append("M ${pts.first().x} ${pts.first().y} ")
+                                        for (i in 1 until pts.size) {
+                                            val previous = pts[i-1]; val current = pts[i]
+                                            val midX = (previous.x + current.x)/2f
+                                            val midY = (previous.y + current.y)/2f
+                                            append("Q ${previous.x} ${previous.y} $midX $midY ")
+                                        }
+                                        append("L ${pts.last().x} ${pts.last().y}")
+                                    }
+                                } else pts.joinToString(" ") { p -> "${if (p == pts.first()) "M" else "L"} ${p.x} ${p.y}" }
+                                append("<path d=\"$d\" fill=\"none\" stroke=\"$stroke\" stroke-width=\"$strokeWidth\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>")
                             }
-                            Tool.LINE -> if (pts.size > 1) append("<line x1=\"${pts.first().x}\" y1=\"${pts.first().y}\" x2=\"${pts.last().x}\" y2=\"${pts.last().y}\" stroke=\"$color\" stroke-width=\"$width\" stroke-linecap=\"round\"/>")
+                            Tool.LINE -> if (pts.size > 1) append("<line x1=\"${pts.first().x}\" y1=\"${pts.first().y}\" x2=\"${pts.last().x}\" y2=\"${pts.last().y}\" stroke=\"$paintColor\" stroke-width=\"$strokeWidth\" stroke-linecap=\"round\"/>")
                             Tool.RECT -> if (pts.size > 1) {
                                 val a=pts.first(); val b=pts.last()
-                                append("<rect x=\"${min(a.x,b.x)}\" y=\"${min(a.y,b.y)}\" width=\"${abs(b.x-a.x)}\" height=\"${abs(b.y-a.y)}\" fill=\"none\" stroke=\"$color\" stroke-width=\"$width\"/>")
+                                append("<rect x=\"${min(a.x,b.x)}\" y=\"${min(a.y,b.y)}\" width=\"${abs(b.x-a.x)}\" height=\"${abs(b.y-a.y)}\" fill=\"${if (mark.filled) paintColor else "none"}\" stroke=\"$paintColor\" stroke-width=\"$strokeWidth\"/>")
                             }
                             Tool.CIRCLE -> if (pts.size > 1) {
                                 val a=pts.first(); val b=pts.last()
-                                append("<circle cx=\"${a.x}\" cy=\"${a.y}\" r=\"${hypot(a.x-b.x,a.y-b.y)}\" fill=\"none\" stroke=\"$color\" stroke-width=\"$width\"/>")
+                                append("<circle cx=\"${a.x}\" cy=\"${a.y}\" r=\"${hypot(a.x-b.x,a.y-b.y)}\" fill=\"${if (mark.filled) paintColor else "none"}\" stroke=\"$paintColor\" stroke-width=\"$strokeWidth\"/>")
                             }
-                            Tool.TEXT -> Unit
+                            Tool.TEXT, Tool.NODE -> Unit
                         }
                     }
                 }
@@ -180,6 +199,11 @@ object AdvancedExport {
                     style = Paint.Style.STROKE
                     strokeCap = Paint.Cap.ROUND
                     strokeJoin = Paint.Join.ROUND
+                    if (mark.endColor != null && mark.tool != Tool.ERASER) {
+                        shader = LinearGradient(pts.first().x*scale, pts.first().y*scale,
+                            pts.last().x*scale, pts.last().y*scale,
+                            mark.color.toArgb(), mark.endColor.toArgb(), Shader.TileMode.CLAMP)
+                    }
                     if (mark.tool == Tool.ERASER) xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
                 }
                 val path = android.graphics.Path()
@@ -197,7 +221,12 @@ object AdvancedExport {
                         path.reset()
                         path.addCircle(a.x*scale, a.y*scale, hypot(a.x-b.x,a.y-b.y)*scale, android.graphics.Path.Direction.CW)
                     }
+                    Tool.TEXT, Tool.NODE -> Unit
                     else -> Unit
+                }
+                if (mark.filled && (mark.tool == Tool.RECT || mark.tool == Tool.CIRCLE)) {
+                    val fillPaint = Paint(paint).apply { style = Paint.Style.FILL; strokeWidth = 0f; xfermode = null }
+                    canvas.drawPath(path, fillPaint)
                 }
                 canvas.drawPath(path, paint)
                 if (pts.size == 1 && (mark.tool == Tool.PEN || mark.tool == Tool.ERASER)) {
