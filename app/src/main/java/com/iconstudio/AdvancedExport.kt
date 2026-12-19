@@ -25,6 +25,8 @@ import androidx.compose.ui.graphics.toArgb
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
@@ -165,6 +167,64 @@ object AdvancedExport {
             save(context, "IconStudio-${System.currentTimeMillis()}.ico", "image/x-icon", "Documents/IconStudio", bytes.toByteArray())
             toast(context, "ICO exportado para Documents/IconStudio")
         }.onFailure { toast(context, "Falha ao exportar ICO: ${it.message}") }
+    }
+
+    fun exportAndroidPack(context: Context, layers: List<Layer>, filter: IconFilter = IconFilter.ORIGINAL) {
+        runCatching {
+            val artwork = render(layers, true, filter)
+            val output = ByteArrayOutputStream()
+            ZipOutputStream(output).use { zip ->
+                val densities = listOf(
+                    Triple("mdpi", 48, 108),
+                    Triple("hdpi", 72, 162),
+                    Triple("xhdpi", 96, 216),
+                    Triple("xxhdpi", 144, 324),
+                    Triple("xxxhdpi", 192, 432)
+                )
+                densities.forEach { (density, legacySize, foregroundSize) ->
+                    val legacy = Bitmap.createScaledBitmap(artwork, legacySize, legacySize, true)
+                    putZip(zip, "res/mipmap-$density/ic_launcher.png", png(legacy))
+                    putZip(zip, "res/mipmap-$density/ic_launcher_round.png", png(legacy))
+                    legacy.recycle()
+
+                    val inset = Bitmap.createBitmap(foregroundSize, foregroundSize, Bitmap.Config.ARGB_8888)
+                    val insetCanvas = android.graphics.Canvas(inset)
+                    val safeSize = (foregroundSize * 2f / 3f).toInt()
+                    val margin = (foregroundSize - safeSize) / 2
+                    insetCanvas.drawBitmap(artwork, null,
+                        RectF(margin.toFloat(), margin.toFloat(), (margin+safeSize).toFloat(), (margin+safeSize).toFloat()),
+                        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                    putZip(zip, "res/mipmap-$density/ic_launcher_foreground.png", png(inset))
+                    inset.recycle()
+                }
+                putZip(zip, "res/mipmap-anydpi-v26/ic_launcher.xml", """<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/ic_launcher_background"/><foreground android:drawable="@mipmap/ic_launcher_foreground"/></adaptive-icon>""".toByteArray())
+                putZip(zip, "res/mipmap-anydpi-v26/ic_launcher_round.xml", """<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/ic_launcher_background"/><foreground android:drawable="@mipmap/ic_launcher_foreground"/></adaptive-icon>""".toByteArray())
+                putZip(zip, "res/values/ic_launcher_background.xml", """<resources><color name="ic_launcher_background">#FFFFFFFF</color></resources>""".toByteArray())
+                val store = Bitmap.createScaledBitmap(artwork, 512, 512, true)
+                putZip(zip, "play-store/icon-512.png", png(store))
+                store.recycle()
+                putZip(zip, "README.txt", """Icon Studio - Android icon pack
+Copy the res/ folders into your Android app's app/src/main/res/.
+The mipmap folders contain legacy launcher icons and adaptive foreground images.
+The adaptive icon XML uses a white background. Replace ic_launcher_background if your design needs a different solid background.
+play-store/icon-512.png is the 512 x 512 store artwork.
+""".toByteArray())
+            }
+            artwork.recycle()
+            save(context, "IconStudio-Android-Icon-Pack.zip", "application/zip", "Documents/IconStudio", output.toByteArray())
+            toast(context, "Pacote de ícones Android exportado (ZIP)")
+        }.onFailure { toast(context, "Falha ao exportar pacote: ${it.message}") }
+    }
+
+    private fun png(bitmap: Bitmap): ByteArray = ByteArrayOutputStream().use { out ->
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        out.toByteArray()
+    }
+
+    private fun putZip(zip: ZipOutputStream, path: String, bytes: ByteArray) {
+        zip.putNextEntry(ZipEntry(path))
+        zip.write(bytes)
+        zip.closeEntry()
     }
 
     private fun render(layers: List<Layer>, transparent: Boolean, filter: IconFilter): Bitmap {
