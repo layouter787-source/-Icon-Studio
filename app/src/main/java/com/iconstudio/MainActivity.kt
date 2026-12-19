@@ -88,6 +88,9 @@ private fun IconStudioApp() {
     var fillShapes by remember { mutableStateOf(false) }
     var selectedNodeMark by remember { mutableIntStateOf(-1) }
     var selectedNode by remember { mutableIntStateOf(-1) }
+    var showRenameLayer by remember { mutableStateOf(false) }
+    var renameLayerIndex by remember { mutableIntStateOf(-1) }
+    var renameLayerDraft by remember { mutableStateOf("") }
     var transparentExport by remember { mutableStateOf(false) }
     var selectedFilter by remember { mutableStateOf(IconFilter.ORIGINAL) }
     var showGrid by remember { mutableStateOf(false) }
@@ -329,14 +332,47 @@ private fun IconStudioApp() {
             },
             dismissButton = { TextButton(onClick = { showTextDialog = false }) { Text("Cancelar") } }
         )
+        if (showRenameLayer) AlertDialog(
+            onDismissRequest = { showRenameLayer = false },
+            title = { Text("Renomear camada") },
+            text = { OutlinedTextField(value = renameLayerDraft, onValueChange = { renameLayerDraft = it }, singleLine = true, label = { Text("Nome da camada") }) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val index = renameLayerIndex
+                    if (index in layers.indices && renameLayerDraft.isNotBlank()) {
+                        snapshot()
+                        layers[index] = layers[index].copy(name = renameLayerDraft.trim())
+                    }
+                    showRenameLayer = false
+                }) { Text("Guardar") }
+            },
+            dismissButton = { TextButton(onClick = { showRenameLayer = false }) { Text("Cancelar") } }
+        )
         if (showLayers) AlertDialog(onDismissRequest = { showLayers = false }, title = { Text("Camadas") }, text = {
             Column {
                 layers.forEachIndexed { i, layer ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected = activeLayer == i, onClick = { activeLayer = i })
                         Text(layer.name, Modifier.weight(1f))
-                        IconButton(onClick = { layers[i] = layer.copy(visible = !layer.visible) }) { Icon(if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff, "Visibilidade") }
-                        IconButton(onClick = { if (layers.size > 1) { layers.removeAt(i); activeLayer = activeLayer.coerceAtMost(layers.lastIndex) } }) { Icon(Icons.Default.Delete, "Eliminar camada") }
+                        IconButton(onClick = { snapshot(); layers[i] = layer.copy(visible = !layer.visible) }) { Icon(if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff, "Visibilidade") }
+                        IconButton(onClick = { renameLayerIndex = i; renameLayerDraft = layer.name; showRenameLayer = true }) { Icon(Icons.Default.Edit, "Renomear camada") }
+                        IconButton(onClick = {
+                            if (i > 0) {
+                                snapshot()
+                                val item = layers.removeAt(i)
+                                layers.add(i - 1, item)
+                                if (activeLayer == i) activeLayer = i - 1 else if (activeLayer == i - 1) activeLayer = i
+                            }
+                        }, enabled = i > 0) { Icon(Icons.Default.ArrowUpward, "Mover camada para cima") }
+                        IconButton(onClick = {
+                            if (i < layers.lastIndex) {
+                                snapshot()
+                                val item = layers.removeAt(i)
+                                layers.add(i + 1, item)
+                                if (activeLayer == i) activeLayer = i + 1 else if (activeLayer == i + 1) activeLayer = i
+                            }
+                        }, enabled = i < layers.lastIndex) { Icon(Icons.Default.ArrowDownward, "Mover camada para baixo") }
+                        IconButton(onClick = { if (layers.size > 1) { snapshot(); layers.removeAt(i); activeLayer = activeLayer.coerceAtMost(layers.lastIndex) } }) { Icon(Icons.Default.Delete, "Eliminar camada") }
                     }
                 }
                 TextButton(onClick = { snapshot(); layers.add(Layer("Camada ${layers.size + 1}", emptyList())); activeLayer = layers.lastIndex }) { Icon(Icons.Default.Add, null); Text("Nova camada") }
