@@ -80,6 +80,7 @@ private fun IconStudioApp() {
     var textDraft by remember { mutableStateOf("Texto") }
     var textSize by remember { mutableFloatStateOf(32f) }
     var transparentExport by remember { mutableStateOf(false) }
+    var selectedFilter by remember { mutableStateOf(IconFilter.ORIGINAL) }
     var showGrid by remember { mutableStateOf(false) }
     val undo = remember { mutableStateListOf<List<Layer>>() }
     val redo = remember { mutableStateListOf<List<Layer>>() }
@@ -144,6 +145,27 @@ private fun IconStudioApp() {
         }
     }
 
+    val projectFileSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) runCatching {
+            val raw = context.getSharedPreferences("icon_studio", 0).getString("project", null) ?: error("Guarda o projeto primeiro")
+            context.contentResolver.openOutputStream(uri)?.use { it.write(raw.toByteArray(Charsets.UTF_8)) }
+                ?: error("Não foi possível escrever o projeto")
+            Toast.makeText(context, "Projeto exportado", Toast.LENGTH_SHORT).show()
+        }.onFailure { Toast.makeText(context, "Falha ao guardar: ${it.message}", Toast.LENGTH_LONG).show() }
+    }
+    val projectFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching {
+            val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                ?: error("Ficheiro vazio")
+            JSONObject(raw).getJSONArray("layers")
+            context.getSharedPreferences("icon_studio", 0).edit().putString("project", raw).apply()
+            val loaded = loadProject(context) ?: error("Projeto inválido")
+            layers.clear(); layers.addAll(loaded); activeLayer = 0
+            undo.clear(); redo.clear()
+            Toast.makeText(context, "Projeto aberto com sucesso", Toast.LENGTH_SHORT).show()
+        }.onFailure { Toast.makeText(context, "Falha ao abrir projeto: ${it.message}", Toast.LENGTH_LONG).show() }
+    }
+
     MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF2563EB), background = Color(0xFFF3F5F8), surface = Color.White)) {
         Column(Modifier.fillMaxSize().background(Color(0xFFF3F5F8))) {
             Row(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -153,6 +175,8 @@ private fun IconStudioApp() {
                 }
                 IconButton(onClick = { if (undo.isNotEmpty()) { redo.add(layers.toList()); val s = undo.removeAt(undo.lastIndex); layers.clear(); layers.addAll(s); activeLayer = activeLayer.coerceIn(0, layers.lastIndex) } }) { Icon(Icons.Default.Undo, "Desfazer") }
                 IconButton(onClick = { if (redo.isNotEmpty()) { undo.add(layers.toList()); val s = redo.removeAt(redo.lastIndex); layers.clear(); layers.addAll(s); activeLayer = activeLayer.coerceIn(0, layers.lastIndex) } }) { Icon(Icons.Default.Redo, "Refazer") }
+                IconButton(onClick = { projectFilePicker.launch(arrayOf("application/json", "application/octet-stream")) }) { Icon(Icons.Default.FolderOpen, "Abrir projeto") }
+                IconButton(onClick = { saveProject(); projectFileSaver.launch("IconStudio.iconstudio") }) { Icon(Icons.Default.SaveAs, "Guardar projeto como") }
                 IconButton(onClick = { imagePicker.launch(arrayOf("image/*", "image/svg+xml")) }) { Icon(Icons.Default.AddPhotoAlternate, "Importar imagem ou SVG") }
                 IconButton(onClick = { saveProject() }) { Icon(Icons.Default.Save, "Guardar") }
                 IconButton(onClick = { showExport = true }) { Icon(Icons.Default.FileDownload, "Exportar") }
@@ -256,16 +280,40 @@ private fun IconStudioApp() {
                 TextButton(onClick = { snapshot(); layers.add(Layer("Camada ${layers.size + 1}", emptyList())); activeLayer = layers.lastIndex }) { Icon(Icons.Default.Add, null); Text("Nova camada") }
             }
         }, confirmButton = { TextButton(onClick = { showLayers = false }) { Text("Fechar") } })
-        if (showExport) AlertDialog(onDismissRequest = { showExport = false }, title = { Text("Exportar ícone") }, text = { Column {
-                Text("PNG quadrado de 1024 × 1024 píxeis. O ficheiro será guardado em Pictures/IconStudio.")
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = transparentExport, onCheckedChange = { transparentExport = it })
-                    Text("Fundo transparente")
+        if (showExport) AlertDialog(
+            onDismissRequest = { showExport = false },
+            title = { Text("Exportar ícone") },
+            text = {
+                Column {
+                    Text("Escolhe o formato, o fundo e o filtro. Os ficheiros são guardados no armazenamento do dispositivo.")
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = transparentExport, onCheckedChange = { transparentExport = it })
+                        Text("Fundo transparente (PNG e ICO)")
+                    }
+                    Text("Filtro aplicado na exportação", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(IconFilter.ORIGINAL, IconFilter.GRAYSCALE, IconFilter.SEPIA, IconFilter.INVERT).forEach { mode ->
+                            FilterChip(selected = selectedFilter == mode, onClick = { selectedFilter = mode },
+                                label = { Text(when(mode) { IconFilter.ORIGINAL -> "Normal"; IconFilter.GRAYSCALE -> "Cinza"; IconFilter.SEPIA -> "Sépia"; IconFilter.INVERT -> "Inverter" }, fontSize = 10.sp) })
+                        }
+                    }
                 }
-            } }, confirmButton = {
-            TextButton(onClick = { exportPng(context, layers.toList(), transparentExport); showExport = false }) { Text("Exportar PNG") }
-        }, dismissButton = { TextButton(onClick = { showExport = false }) { Text("Cancelar") } })
+            },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    Row {
+                        TextButton(onClick = { AdvancedExport.exportPng(context, layers.toList(), transparentExport, selectedFilter); showExport = false }) { Text("PNG") }
+                        TextButton(onClick = { AdvancedExport.exportSvg(context, layers.toList(), selectedFilter); showExport = false }) { Text("SVG") }
+                    }
+                    Row {
+                        TextButton(onClick = { AdvancedExport.exportPdf(context, layers.toList(), selectedFilter); showExport = false }) { Text("PDF") }
+                        TextButton(onClick = { AdvancedExport.exportIco(context, layers.toList(), transparentExport, selectedFilter); showExport = false }) { Text("ICO") }
+                    }
+                }
+            },
+            dismissButton = { TextButton(onClick = { showExport = false }) { Text("Cancelar") } }
+        )
     }
 }
 
