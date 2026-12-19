@@ -314,8 +314,14 @@ private fun IconStudioApp() {
                                 drawLine(Color(0xFFE9EDF2), Offset(0f, v.toFloat()), Offset(512f, v.toFloat()), 1f)
                             }
                         }
-                        layers.filter { it.visible }.forEach { layer -> layer.marks.forEach { drawMark(it) } }
-                        activeMark?.let { drawMark(it) }
+                        layers.forEachIndexed { layerIndex, layer ->
+                            if (layer.visible) {
+                                val layerSave = drawContext.canvas.nativeCanvas.saveLayer(0f, 0f, 512f, 512f, null)
+                                layer.marks.forEach { drawMark(it) }
+                                if (layerIndex == activeLayer) activeMark?.let { drawMark(it) }
+                                drawContext.canvas.nativeCanvas.restoreToCount(layerSave)
+                            }
+                        }
                         if (tool == Tool.MOVE && selectedMoveMark in layers[activeLayer].marks.indices) {
                             val selected = layers[activeLayer].marks[selectedMoveMark]
                             if (selected.points.isNotEmpty()) {
