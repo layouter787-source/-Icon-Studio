@@ -127,6 +127,7 @@ private fun IconStudioApp() {
             }
             lj.put("marks", marks); layerArray.put(lj)
         }
+        root.put("formatVersion", 1)
         root.put("layers", layerArray)
         context.getSharedPreferences("icon_studio", 0).edit().putString("project", root.toString()).apply()
         Toast.makeText(context, "Projeto guardado neste dispositivo", Toast.LENGTH_SHORT).show()
@@ -504,7 +505,8 @@ private fun loadProject(context: android.content.Context): List<Layer>? {
                             }
                         }
                         val bitmap = mj.optString("bitmap").takeIf { it.isNotBlank() }?.let {
-                            BitmapFactory.decodeByteArray(Base64.decode(it, Base64.DEFAULT), 0, Base64.decode(it, Base64.DEFAULT).size)
+                            val imageBytes = Base64.decode(it, Base64.DEFAULT)
+                            BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
                         }
                         add(Mark(points, Color(mj.getInt("color")), mj.getDouble("width").toFloat(),
                             Tool.valueOf(mj.getString("tool")), mj.optString("text").takeIf { it.isNotBlank() }, bitmap,
