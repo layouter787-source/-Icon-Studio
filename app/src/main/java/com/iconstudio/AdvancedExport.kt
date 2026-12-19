@@ -19,6 +19,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toArgb
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
