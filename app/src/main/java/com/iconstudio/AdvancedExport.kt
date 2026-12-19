@@ -237,6 +237,7 @@ play-store/icon-512.png is the 512 x 512 store artwork.
         val canvas = android.graphics.Canvas(bitmap)
         val scale = 2f
         layers.filter { it.visible }.forEach { layer ->
+            val layerSave = canvas.saveLayer(0f, 0f, 1024f, 1024f, null)
             layer.marks.forEach markLoop@{ mark ->
                 val pts = mark.points
                 if (mark.bitmap != null && pts.isNotEmpty()) {
@@ -314,6 +315,7 @@ play-store/icon-512.png is the 512 x 512 store artwork.
                     canvas.drawCircle(first.x*scale, first.y*scale, paint.strokeWidth/2f, dotPaint)
                 }
             }
+            canvas.restoreToCount(layerSave)
         }
         if (!transparent) {
             val flattened = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
