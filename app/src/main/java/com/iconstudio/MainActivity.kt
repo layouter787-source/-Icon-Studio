@@ -570,7 +570,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMark(mark: Mark
             if (mark.filled) drawCircle(brush, radius, start)
             drawCircle(brush, radius, start, style = stroke)
         }
-        Tool.TEXT, Tool.NODE -> Unit
+        Tool.TEXT, Tool.NODE, Tool.MOVE -> Unit
     }
 }
 
