@@ -2,15 +2,19 @@ package com.iconstudio
 
 import android.content.ContentValues
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Path as NativePath
 import android.os.Bundle
+import android.util.Base64
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Path
@@ -41,11 +47,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
+import java.io.ByteArrayOutputStream
 import org.json.JSONObject
 import kotlin.math.min
+import com.caverock.androidsvg.SVG
 
-private enum class Tool { PEN, LINE, RECT, CIRCLE, ERASER }
-private data class Mark(val points: List<Offset>, val color: Color, val width: Float, val tool: Tool)
+private enum class Tool { PEN, LINE, RECT, CIRCLE, ERASER, TEXT }
+private data class Mark(val points: List<Offset>, val color: Color, val width: Float, val tool: Tool, val text: String? = null, val bitmap: Bitmap? = null)
 private data class Layer(val name: String, val marks: List<Mark>, val visible: Boolean = true)
 
 class MainActivity : ComponentActivity() {
@@ -58,6 +66,31 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun IconStudioApp() {
     val context = LocalContext.current
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val mime = context.contentResolver.getType(uri)
+                val bitmap = context.contentResolver.openInputStream(uri)?.use { input ->
+                    if (mime == "image/svg+xml" || uri.toString().endsWith(".svg", true)) {
+                        val svg = SVG.getFromInputStream(input)
+                        val picture = svg.renderToPicture(1024, 1024)
+                        Bitmap.createBitmap(1024, 1024, Bitmap.Config.ARGB_8888).also { bmp ->
+                            android.graphics.Canvas(bmp).drawPicture(picture)
+                        }
+                    } else BitmapFactory.decodeStream(input)
+                } ?: error("Formato de imagem não suportado")
+                snapshot()
+                val target = layers[activeLayer]
+                layers[activeLayer] = target.copy(marks = target.marks + Mark(
+                    listOf(Offset(96f, 96f), Offset(416f, 416f)),
+                    Color.White, 1f, Tool.PEN, bitmap = bitmap
+                ))
+                Toast.makeText(context, "Imagem importada para a camada atual", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(context, "Não foi possível importar: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     val layers = remember { mutableStateListOf(Layer("Camada 1", emptyList())) }
     LaunchedEffect(Unit) { loadProject(context)?.let { layers.clear(); layers.addAll(it) } }
     var activeLayer by remember { mutableIntStateOf(0) }
@@ -68,6 +101,9 @@ private fun IconStudioApp() {
     var zoom by remember { mutableFloatStateOf(1f) }
     var showLayers by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
+    var showTextDialog by remember { mutableStateOf(false) }
+    var textDraft by remember { mutableStateOf("Texto") }
+    var textSize by remember { mutableFloatStateOf(32f) }
     var transparentExport by remember { mutableStateOf(false) }
     var showGrid by remember { mutableStateOf(false) }
     val undo = remember { mutableStateListOf<List<Layer>>() }
@@ -90,6 +126,12 @@ private fun IconStudioApp() {
             val marks = JSONArray()
             layer.marks.forEach { mark ->
                 val mj = JSONObject().put("color", mark.color.toArgb()).put("width", mark.width).put("tool", mark.tool.name)
+                mark.text?.let { mj.put("text", it) }
+                mark.bitmap?.let { bitmap ->
+                    val bytes = ByteArrayOutputStream()
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes)
+                    mj.put("bitmap", Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP))
+                }
                 val pts = JSONArray()
                 mark.points.forEach { pts.put(JSONArray().put(it.x).put(it.y)) }
                 mj.put("points", pts); marks.put(mj)
@@ -110,15 +152,16 @@ private fun IconStudioApp() {
                 }
                 IconButton(onClick = { if (undo.isNotEmpty()) { redo.add(layers.toList()); val s = undo.removeAt(undo.lastIndex); layers.clear(); layers.addAll(s); activeLayer = activeLayer.coerceIn(0, layers.lastIndex) } }) { Icon(Icons.Default.Undo, "Desfazer") }
                 IconButton(onClick = { if (redo.isNotEmpty()) { undo.add(layers.toList()); val s = redo.removeAt(redo.lastIndex); layers.clear(); layers.addAll(s); activeLayer = activeLayer.coerceIn(0, layers.lastIndex) } }) { Icon(Icons.Default.Redo, "Refazer") }
+                IconButton(onClick = { imagePicker.launch(arrayOf("image/*", "image/svg+xml")) }) { Icon(Icons.Default.AddPhotoAlternate, "Importar imagem ou SVG") }
                 IconButton(onClick = { saveProject() }) { Icon(Icons.Default.Save, "Guardar") }
                 IconButton(onClick = { showExport = true }) { Icon(Icons.Default.FileDownload, "Exportar") }
             }
             Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Tool.entries.forEach { t ->
                     val selected = tool == t
-                    FilledTonalButton(onClick = { tool = t }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp), colors = ButtonDefaults.filledTonalButtonColors(containerColor = if (selected) Color(0xFFDBEAFE) else Color.White, contentColor = if (selected) Color(0xFF1D4ED8) else Color(0xFF475467))) {
-                        Icon(when(t) { Tool.PEN -> Icons.Default.Edit; Tool.LINE -> Icons.Default.ShowChart; Tool.RECT -> Icons.Default.Rectangle; Tool.CIRCLE -> Icons.Default.Circle; Tool.ERASER -> Icons.Default.AutoFixNormal }, null, Modifier.size(17.dp))
-                        Spacer(Modifier.width(4.dp)); Text(when(t) { Tool.PEN -> "Traço"; Tool.LINE -> "Linha"; Tool.RECT -> "Retângulo"; Tool.CIRCLE -> "Círculo"; Tool.ERASER -> "Borracha" }, fontSize = 11.sp)
+                    FilledTonalButton(onClick = { tool = t; if (t == Tool.TEXT) showTextDialog = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp), colors = ButtonDefaults.filledTonalButtonColors(containerColor = if (selected) Color(0xFFDBEAFE) else Color.White, contentColor = if (selected) Color(0xFF1D4ED8) else Color(0xFF475467))) {
+                        Icon(when(t) { Tool.PEN -> Icons.Default.Edit; Tool.LINE -> Icons.Default.ShowChart; Tool.RECT -> Icons.Default.Rectangle; Tool.CIRCLE -> Icons.Default.Circle; Tool.ERASER -> Icons.Default.AutoFixNormal; Tool.TEXT -> Icons.Default.TextFields }, null, Modifier.size(17.dp))
+                        Spacer(Modifier.width(4.dp)); Text(when(t) { Tool.PEN -> "Traço"; Tool.LINE -> "Linha"; Tool.RECT -> "Retângulo"; Tool.CIRCLE -> "Círculo"; Tool.ERASER -> "Borracha"; Tool.TEXT -> "Texto" }, fontSize = 11.sp)
                     }
                 }
             }
@@ -174,6 +217,31 @@ private fun IconStudioApp() {
             }
         }
         // Palette controls are separate so each swatch remains an actual action.
+        if (showTextDialog) AlertDialog(
+            onDismissRequest = { showTextDialog = false },
+            title = { Text("Adicionar texto vetorial") },
+            text = {
+                Column {
+                    OutlinedTextField(value = textDraft, onValueChange = { textDraft = it }, label = { Text("Texto") }, singleLine = false)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Tamanho: ${textSize.toInt()} px")
+                    Slider(value = textSize, onValueChange = { textSize = it }, valueRange = 12f..120f)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (textDraft.isNotBlank()) {
+                        snapshot()
+                        val layer = layers[activeLayer]
+                        layers[activeLayer] = layer.copy(marks = layer.marks + Mark(
+                            listOf(Offset(64f, 256f)), color, textSize, Tool.TEXT, text = textDraft
+                        ))
+                    }
+                    showTextDialog = false
+                }) { Text("Adicionar") }
+            },
+            dismissButton = { TextButton(onClick = { showTextDialog = false }) { Text("Cancelar") } }
+        )
         if (showLayers) AlertDialog(onDismissRequest = { showLayers = false }, title = { Text("Camadas") }, text = {
             Column {
                 layers.forEachIndexed { i, layer ->
@@ -219,7 +287,11 @@ private fun loadProject(context: android.content.Context): List<Layer>? {
                                 add(Offset(point.getDouble(0).toFloat(), point.getDouble(1).toFloat()))
                             }
                         }
-                        add(Mark(points, Color(mj.getInt("color")), mj.getDouble("width").toFloat(), Tool.valueOf(mj.getString("tool"))))
+                        val bitmap = mj.optString("bitmap").takeIf { it.isNotBlank() }?.let {
+                            BitmapFactory.decodeByteArray(Base64.decode(it, Base64.DEFAULT), 0, Base64.decode(it, Base64.DEFAULT).size)
+                        }
+                        add(Mark(points, Color(mj.getInt("color")), mj.getDouble("width").toFloat(),
+                            Tool.valueOf(mj.getString("tool")), mj.optString("text").takeIf { it.isNotBlank() }, bitmap))
                     }
                 }
                 add(Layer(lj.getString("name"), marks, lj.optBoolean("visible", true)))
@@ -230,6 +302,26 @@ private fun loadProject(context: android.content.Context): List<Layer>? {
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMark(mark: Mark) {
     if (mark.points.isEmpty()) return
+    mark.bitmap?.let { bitmap ->
+        val a = mark.points.first()
+        val b = mark.points.getOrNull(1) ?: Offset(a.x + 128f, a.y + 128f)
+        val left = min(a.x, b.x).toInt()
+        val top = min(a.y, b.y).toInt()
+        val width = kotlin.math.abs(b.x - a.x).toInt().coerceAtLeast(1)
+        val height = kotlin.math.abs(b.y - a.y).toInt().coerceAtLeast(1)
+        drawImage(bitmap.asImageBitmap(), dstOffset = androidx.compose.ui.unit.IntOffset(left, top),
+            dstSize = androidx.compose.ui.unit.IntSize(width, height))
+        return
+    }
+    mark.text?.let { value ->
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = mark.color.toArgb()
+            textSize = mark.width
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.NORMAL)
+        }
+        drawContext.canvas.nativeCanvas.drawText(value, mark.points.first().x, mark.points.first().y, paint)
+        return
+    }
     val color = mark.color
     val stroke = DrawStroke(width = mark.width, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
     val start = mark.points.first()
@@ -249,6 +341,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMark(mark: Mark
             val end = mark.points.last(); val r = (start-end).getDistance()
             drawCircle(color, r, start, style = stroke)
         }
+        Tool.TEXT -> Unit
     }
 }
 
