@@ -87,6 +87,11 @@ private fun IconStudioApp() {
     var moveLastPoint by remember { mutableStateOf(Offset.Zero) }
     var showRenameLayer by remember { mutableStateOf(false) }
     var showFileMenu by remember { mutableStateOf(false) }
+    var showColorPicker by remember { mutableStateOf(false) }
+    var colorPickerForSecondary by remember { mutableStateOf(false) }
+    var pickerRed by remember { mutableFloatStateOf(32f) }
+    var pickerGreen by remember { mutableFloatStateOf(36f) }
+    var pickerBlue by remember { mutableFloatStateOf(43f) }
     var openLayerMenu by remember { mutableIntStateOf(-1) }
     var renameLayerIndex by remember { mutableIntStateOf(-1) }
     var renameLayerDraft by remember { mutableStateOf("") }
@@ -325,6 +330,11 @@ private fun IconStudioApp() {
                     Text("COR", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF667085))
                     Spacer(Modifier.width(10.dp))
                     palette.forEach { c -> Box(Modifier.padding(end = 8.dp).size(25.dp).background(c, CircleShape).border(if (color == c) 2.dp else 1.dp, if (color == c) Color(0xFF2563EB) else Color(0xFFD0D5DD), CircleShape).clickable { color = c }) }
+                    IconButton(onClick = {
+                        colorPickerForSecondary = false
+                        pickerRed = color.red * 255f; pickerGreen = color.green * 255f; pickerBlue = color.blue * 255f
+                        showColorPicker = true
+                    }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Palette, "Escolher cor personalizada") }
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = { showLayers = true }) { Icon(Icons.Default.Layers, null, Modifier.size(18.dp)); Text("Camadas") }
                 }
@@ -368,6 +378,11 @@ private fun IconStudioApp() {
                             .border(if (secondaryColor == c) 2.dp else 1.dp, if (secondaryColor == c) Color(0xFF2563EB) else Color(0xFFD0D5DD), CircleShape)
                             .clickable { secondaryColor = c })
                     }
+                    IconButton(onClick = {
+                        colorPickerForSecondary = true
+                        pickerRed = secondaryColor.red * 255f; pickerGreen = secondaryColor.green * 255f; pickerBlue = secondaryColor.blue * 255f
+                        showColorPicker = true
+                    }, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Palette, "Escolher segunda cor personalizada") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     palette.forEach { c -> Box(Modifier.size(1.dp)) }
@@ -375,6 +390,31 @@ private fun IconStudioApp() {
             }
         }
         // Palette controls are separate so each swatch remains an actual action.
+        if (showColorPicker) AlertDialog(
+            onDismissRequest = { showColorPicker = false },
+            title = { Text(if (colorPickerForSecondary) "Segunda cor personalizada" else "Cor personalizada") },
+            text = {
+                Column {
+                    Box(Modifier.fillMaxWidth().height(28.dp).background(
+                        Color(pickerRed / 255f, pickerGreen / 255f, pickerBlue / 255f), RoundedCornerShape(8.dp)
+                    ))
+                    Text("Vermelho: ${pickerRed.toInt()}", fontSize = 12.sp)
+                    Slider(value = pickerRed, onValueChange = { pickerRed = it }, valueRange = 0f..255f)
+                    Text("Verde: ${pickerGreen.toInt()}", fontSize = 12.sp)
+                    Slider(value = pickerGreen, onValueChange = { pickerGreen = it }, valueRange = 0f..255f)
+                    Text("Azul: ${pickerBlue.toInt()}", fontSize = 12.sp)
+                    Slider(value = pickerBlue, onValueChange = { pickerBlue = it }, valueRange = 0f..255f)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val chosen = Color(pickerRed / 255f, pickerGreen / 255f, pickerBlue / 255f)
+                    if (colorPickerForSecondary) secondaryColor = chosen else color = chosen
+                    showColorPicker = false
+                }) { Text("Aplicar cor") }
+            },
+            dismissButton = { TextButton(onClick = { showColorPicker = false }) { Text("Cancelar") } }
+        )
         if (showTextDialog) AlertDialog(
             onDismissRequest = { showTextDialog = false },
             title = { Text("Adicionar texto vetorial") },
