@@ -472,6 +472,7 @@ private fun IconStudioApp() {
                         TextButton(onClick = { AdvancedExport.exportPdf(context, layers.toList(), selectedFilter); showExport = false }) { Text("PDF") }
                         TextButton(onClick = { AdvancedExport.exportIco(context, layers.toList(), transparentExport, selectedFilter); showExport = false }) { Text("ICO") }
                     }
+                    TextButton(onClick = { AdvancedExport.exportAndroidPack(context, layers.toList(), selectedFilter); showExport = false }) { Text("Pacote Android (ZIP)") }
                 }
             },
             dismissButton = { TextButton(onClick = { showExport = false }) { Text("Cancelar") } }
