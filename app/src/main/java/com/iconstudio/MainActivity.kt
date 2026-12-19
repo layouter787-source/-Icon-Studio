@@ -3,6 +3,8 @@ package com.iconstudio
 import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Path as NativePath
 import android.os.Bundle
 import android.provider.MediaStore
@@ -28,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke as DrawStroke
@@ -65,6 +68,8 @@ private fun IconStudioApp() {
     var zoom by remember { mutableFloatStateOf(1f) }
     var showLayers by remember { mutableStateOf(false) }
     var showExport by remember { mutableStateOf(false) }
+    var transparentExport by remember { mutableStateOf(false) }
+    var showGrid by remember { mutableStateOf(false) }
     val undo = remember { mutableStateListOf<List<Layer>>() }
     val redo = remember { mutableStateListOf<List<Layer>>() }
     val palette = listOf(Color(0xFF20242B), Color(0xFFFFFFFF), Color(0xFF2563EB), Color(0xFFEF4444), Color(0xFFF59E0B), Color(0xFF10B981), Color(0xFF8B5CF6), Color(0xFFEC4899))
@@ -118,23 +123,32 @@ private fun IconStudioApp() {
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp).background(Color(0xFFE6EAF0), RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.fillMaxSize().padding(14.dp).background(Color.White, RoundedCornerShape(5.dp)).pointerInput(tool, color, brushSize, activeLayer, zoom) {
+                Canvas(Modifier.fillMaxHeight().aspectRatio(1f).background(Color.White, RoundedCornerShape(5.dp)).pointerInput(tool, color, brushSize, activeLayer, zoom) {
                     detectDragGestures(onDragStart = { p ->
-                        val q = Offset((p.x - size.width/2f)/zoom + size.width/2f, (p.y - size.height/2f)/zoom + size.height/2f)
-                        activeMark = Mark(listOf(q), if (tool == Tool.ERASER) Color.White else color, if (tool == Tool.ERASER) brushSize*2.5f else brushSize, tool)
+                        val q = Offset(p.x * 512f / size.width, p.y * 512f / size.height)
+                        activeMark = Mark(listOf(q), if (tool == Tool.ERASER) Color.Transparent else color, if (tool == Tool.ERASER) brushSize*2.5f else brushSize, tool)
                     }, onDrag = { change, _ ->
-                        val q = Offset((change.position.x - size.width/2f)/zoom + size.width/2f, (change.position.y - size.height/2f)/zoom + size.height/2f)
+                        val q = Offset(change.position.x * 512f / size.width, change.position.y * 512f / size.height)
                         activeMark = activeMark?.let { it.copy(points = it.points + q) }
                     }, onDragEnd = { finishMark() })
                 }) {
-                    drawRect(Color.White)
-                    val center = Offset(size.width/2f, size.height/2f)
-                    withTransform({ translate(center.x, center.y); scale(zoom, zoom, Offset.Zero); translate(-center.x, -center.y) }) {
+                    val sx = size.width / 512f
+                    val sy = size.height / 512f
+                    val center = Offset(256f, 256f)
+                    withTransform({ scale(sx, sy, Offset.Zero); translate(center.x, center.y); scale(zoom, zoom, Offset.Zero); translate(-center.x, -center.y) }) {
+                        drawRect(Color.White, size = Size(512f, 512f))
+                        if (showGrid) {
+                            for (v in 0..512 step 32) {
+                                drawLine(Color(0xFFE9EDF2), Offset(v.toFloat(), 0f), Offset(v.toFloat(), 512f), 1f)
+                                drawLine(Color(0xFFE9EDF2), Offset(0f, v.toFloat()), Offset(512f, v.toFloat()), 1f)
+                            }
+                        }
                         layers.filter { it.visible }.forEach { layer -> layer.marks.forEach { drawMark(it) } }
                         activeMark?.let { drawMark(it) }
                     }
                 }
                 Column(Modifier.align(Alignment.BottomEnd).padding(10.dp), horizontalAlignment = Alignment.End) {
+                    FilledTonalIconButton(onClick = { showGrid = !showGrid }) { Icon(Icons.Default.GridOn, if (showGrid) "Ocultar grelha" else "Mostrar grelha") }
                     FilledTonalIconButton(onClick = { zoom = (zoom * 1.2f).coerceAtMost(4f) }) { Icon(Icons.Default.Add, "Aumentar zoom") }
                     Spacer(Modifier.height(5.dp))
                     FilledTonalIconButton(onClick = { zoom = (zoom / 1.2f).coerceAtLeast(.25f) }) { Icon(Icons.Default.Remove, "Diminuir zoom") }
@@ -173,8 +187,15 @@ private fun IconStudioApp() {
                 TextButton(onClick = { snapshot(); layers.add(Layer("Camada ${layers.size + 1}", emptyList())); activeLayer = layers.lastIndex }) { Icon(Icons.Default.Add, null); Text("Nova camada") }
             }
         }, confirmButton = { TextButton(onClick = { showLayers = false }) { Text("Fechar") } })
-        if (showExport) AlertDialog(onDismissRequest = { showExport = false }, title = { Text("Exportar ícone") }, text = { Text("Exporta o desenho visível como PNG quadrado de 1024 × 1024 píxeis para a galeria.") }, confirmButton = {
-            TextButton(onClick = { exportPng(context, layers.toList()); showExport = false }) { Text("Exportar PNG") }
+        if (showExport) AlertDialog(onDismissRequest = { showExport = false }, title = { Text("Exportar ícone") }, text = { Column {
+                Text("PNG quadrado de 1024 × 1024 píxeis. O ficheiro será guardado em Pictures/IconStudio.")
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = transparentExport, onCheckedChange = { transparentExport = it })
+                    Text("Fundo transparente")
+                }
+            } }, confirmButton = {
+            TextButton(onClick = { exportPng(context, layers.toList(), transparentExport); showExport = false }) { Text("Exportar PNG") }
         }, dismissButton = { TextButton(onClick = { showExport = false }) { Text("Cancelar") } })
     }
 }
@@ -215,8 +236,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMark(mark: Mark
     when (mark.tool) {
         Tool.PEN, Tool.ERASER -> {
             val p = Path().apply { moveTo(start.x, start.y); mark.points.drop(1).forEach { lineTo(it.x, it.y) } }
-            drawPath(p, color, style = stroke)
-            if (mark.points.size == 1) drawCircle(color, mark.width/2f, start)
+            val blend = if (mark.tool == Tool.ERASER) BlendMode.Clear else BlendMode.SrcOver
+            drawPath(p, color, style = stroke, blendMode = blend)
+            if (mark.points.size == 1) drawCircle(color, mark.width/2f, start, blendMode = blend)
         }
         Tool.LINE -> if (mark.points.size > 1) drawLine(color, start, mark.points.last(), mark.width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
         Tool.RECT -> if (mark.points.size > 1) {
@@ -230,18 +252,19 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMark(mark: Mark
     }
 }
 
-private fun exportPng(context: android.content.Context, layers: List<Layer>) {
+private fun exportPng(context: android.content.Context, layers: List<Layer>, transparent: Boolean) {
     try {
         val bitmap = Bitmap.createBitmap(1024, 1024, Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(bitmap)
-        canvas.drawColor(android.graphics.Color.WHITE)
+        if (!transparent) canvas.drawColor(android.graphics.Color.WHITE)
         val scale = 1024f / 512f
         layers.filter { it.visible }.forEach { layer -> layer.marks.forEach { mark ->
             if (mark.points.isEmpty()) return@forEach
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (mark.tool == Tool.ERASER) android.graphics.Color.WHITE else mark.color.toArgb()
+                color = mark.color.toArgb()
                 strokeWidth = mark.width * scale; style = Paint.Style.STROKE
                 strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+                if (mark.tool == Tool.ERASER) xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
             }
             val path = NativePath()
             val pts = mark.points.map { Offset((it.x - 0f)*scale, (it.y - 0f)*scale) }
@@ -253,7 +276,7 @@ private fun exportPng(context: android.content.Context, layers: List<Layer>) {
                 else -> Unit
             }
             canvas.drawPath(path, paint)
-            if (pts.size == 1 && mark.tool == Tool.PEN) canvas.drawCircle(pts[0].x, pts[0].y, paint.strokeWidth/2, Paint(Paint.ANTI_ALIAS_FLAG).apply { color=paint.color })
+            if (pts.size == 1 && (mark.tool == Tool.PEN || mark.tool == Tool.ERASER)) canvas.drawCircle(pts[0].x, pts[0].y, paint.strokeWidth/2, Paint(Paint.ANTI_ALIAS_FLAG).apply { color=paint.color; if (mark.tool == Tool.ERASER) xfermode=PorterDuffXfermode(PorterDuff.Mode.CLEAR) })
         } }
         val values = ContentValues().apply { put(MediaStore.Images.Media.DISPLAY_NAME, "IconStudio-${System.currentTimeMillis()}.png"); put(MediaStore.Images.Media.MIME_TYPE, "image/png"); put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/IconStudio") }
         val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("Não foi possível criar o ficheiro")
