@@ -88,6 +88,7 @@ private fun IconStudioApp() {
     var moveLastPoint by remember { mutableStateOf(Offset.Zero) }
     var showRenameLayer by remember { mutableStateOf(false) }
     var showFileMenu by remember { mutableStateOf(false) }
+    var showNewProjectConfirm by remember { mutableStateOf(false) }
     var showColorPicker by remember { mutableStateOf(false) }
     var colorPickerForSecondary by remember { mutableStateOf(false) }
     var pickerRed by remember { mutableFloatStateOf(32f) }
@@ -204,6 +205,7 @@ private fun IconStudioApp() {
                 Box {
                     IconButton(onClick = { showFileMenu = true }) { Icon(Icons.Default.FolderOpen, "Ficheiro") }
                     DropdownMenu(expanded = showFileMenu, onDismissRequest = { showFileMenu = false }) {
+                        DropdownMenuItem(text = { Text("Novo projeto") }, onClick = { showFileMenu = false; showNewProjectConfirm = true })
                         DropdownMenuItem(text = { Text("Abrir projeto") }, onClick = { showFileMenu = false; projectFilePicker.launch(arrayOf("application/json", "application/octet-stream")) })
                         DropdownMenuItem(text = { Text("Guardar projeto") }, onClick = { showFileMenu = false; saveProject() })
                         DropdownMenuItem(text = { Text("Guardar como .iconstudio") }, onClick = { showFileMenu = false; saveProject(); projectFileSaver.launch("IconStudio.iconstudio") })
@@ -393,6 +395,26 @@ private fun IconStudioApp() {
             }
         }
         // Palette controls are separate so each swatch remains an actual action.
+        if (showNewProjectConfirm) AlertDialog(
+            onDismissRequest = { showNewProjectConfirm = false },
+            title = { Text("Criar novo projeto?") },
+            text = { Text("O desenho atual será substituído. Guarda o projeto antes de continuar se quiseres mantê-lo.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    layers.clear()
+                    layers.add(Layer("Camada 1", emptyList()))
+                    activeLayer = 0
+                    activeMark = null
+                    selectedMoveMark = -1
+                    selectedNodeMark = -1
+                    selectedNode = -1
+                    undo.clear(); redo.clear()
+                    File(context.filesDir, "current.iconstudio").delete()
+                    showNewProjectConfirm = false
+                }) { Text("Criar") }
+            },
+            dismissButton = { TextButton(onClick = { showNewProjectConfirm = false }) { Text("Cancelar") } }
+        )
         if (showColorPicker) AlertDialog(
             onDismissRequest = { showColorPicker = false },
             title = { Text(if (colorPickerForSecondary) "Segunda cor personalizada" else "Cor personalizada") },
