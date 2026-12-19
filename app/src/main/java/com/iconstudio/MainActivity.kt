@@ -147,9 +147,13 @@ private fun IconStudioApp() {
                 } ?: error("Formato de imagem não suportado")
                 snapshot()
                 val target = layers[activeLayer]
+                val aspect = bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1)
+                val drawWidth = if (aspect >= 1f) 320f else 320f * aspect
+                val drawHeight = if (aspect >= 1f) 320f / aspect else 320f
+                val start = Offset(256f - drawWidth / 2f, 256f - drawHeight / 2f)
+                val end = Offset(256f + drawWidth / 2f, 256f + drawHeight / 2f)
                 layers[activeLayer] = target.copy(marks = target.marks + Mark(
-                    listOf(Offset(96f, 96f), Offset(416f, 416f)),
-                    Color.White, 1f, Tool.PEN, bitmap = bitmap
+                    listOf(start, end), Color.White, 1f, Tool.PEN, bitmap = bitmap
                 ))
                 Toast.makeText(context, "Imagem importada para a camada atual", Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
@@ -416,7 +420,7 @@ private fun IconStudioApp() {
             Column {
                 layers.forEachIndexed { i, layer ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = activeLayer == i, onClick = { activeLayer = i })
+                        RadioButton(selected = activeLayer == i, onClick = { activeLayer = i; selectedMoveMark = -1 })
                         Text(layer.name, Modifier.weight(1f))
                         IconButton(onClick = { snapshot(); layers[i] = layer.copy(visible = !layer.visible) }) { Icon(if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff, "Visibilidade") }
                         Box {
@@ -532,6 +536,10 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMark(mark: Mark
             color = mark.color.toArgb()
             textSize = mark.width
             typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.NORMAL)
+            if (mark.endColor != null) shader = android.graphics.LinearGradient(
+                mark.points.first().x, mark.points.first().y, mark.points.first().x + 80f, mark.points.first().y,
+                mark.color.toArgb(), mark.endColor.toArgb(), android.graphics.Shader.TileMode.CLAMP
+            )
         }
         drawContext.canvas.nativeCanvas.drawText(value, mark.points.first().x, mark.points.first().y, paint)
         return
