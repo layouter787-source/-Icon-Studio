@@ -112,6 +112,8 @@ private fun IconStudioApp() {
             layer.marks.forEach { mark ->
                 val mj = JSONObject().put("color", mark.color.toArgb()).put("width", mark.width).put("tool", mark.tool.name)
                 mark.text?.let { mj.put("text", it) }
+                mark.endColor?.let { mj.put("endColor", it.toArgb()) }
+                mj.put("filled", mark.filled)
                 mark.bitmap?.let { bitmap ->
                     val bytes = ByteArrayOutputStream()
                     bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes)
@@ -400,7 +402,9 @@ private fun loadProject(context: android.content.Context): List<Layer>? {
                             BitmapFactory.decodeByteArray(Base64.decode(it, Base64.DEFAULT), 0, Base64.decode(it, Base64.DEFAULT).size)
                         }
                         add(Mark(points, Color(mj.getInt("color")), mj.getDouble("width").toFloat(),
-                            Tool.valueOf(mj.getString("tool")), mj.optString("text").takeIf { it.isNotBlank() }, bitmap))
+                            Tool.valueOf(mj.getString("tool")), mj.optString("text").takeIf { it.isNotBlank() }, bitmap,
+                            mj.optInt("endColor", 0).takeIf { mj.has("endColor") }?.let { Color(it) },
+                            mj.optBoolean("filled", false)))
                     }
                 }
                 add(Layer(lj.getString("name"), marks, lj.optBoolean("visible", true)))
@@ -432,25 +436,43 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMark(mark: Mark
         return
     }
     val color = mark.color
-    val stroke = DrawStroke(width = mark.width, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
     val start = mark.points.first()
+    val end = mark.points.lastOrNull() ?: start
+    val brush = mark.endColor?.let {
+        Brush.linearGradient(listOf(color, it), start = start, end = if (end == start) Offset(start.x + 1f, start.y) else end)
+    } ?: SolidColor(color)
+    val stroke = DrawStroke(width = mark.width, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
     when (mark.tool) {
-        Tool.PEN, Tool.ERASER -> {
-            val p = Path().apply { moveTo(start.x, start.y); mark.points.drop(1).forEach { lineTo(it.x, it.y) } }
+        Tool.PEN, Tool.BEZIER, Tool.ERASER -> {
+            val p = Path().apply {
+                moveTo(start.x, start.y)
+                if (mark.tool == Tool.BEZIER && mark.points.size > 2) {
+                    for (i in 1 until mark.points.size) {
+                        val previous = mark.points[i - 1]
+                        val current = mark.points[i]
+                        val middle = Offset((previous.x + current.x) / 2f, (previous.y + current.y) / 2f)
+                        quadraticTo(previous.x, previous.y, middle.x, middle.y)
+                    }
+                    lineTo(end.x, end.y)
+                } else mark.points.drop(1).forEach { lineTo(it.x, it.y) }
+            }
             val blend = if (mark.tool == Tool.ERASER) BlendMode.Clear else BlendMode.SrcOver
-            drawPath(p, color, style = stroke, blendMode = blend)
+            drawPath(p, brush, style = stroke, blendMode = blend)
             if (mark.points.size == 1) drawCircle(color, mark.width/2f, start, blendMode = blend)
         }
-        Tool.LINE -> if (mark.points.size > 1) drawLine(color, start, mark.points.last(), mark.width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        Tool.LINE -> if (mark.points.size > 1) drawLine(brush, start, end, mark.width, cap = androidx.compose.ui.graphics.StrokeCap.Round)
         Tool.RECT -> if (mark.points.size > 1) {
-            val end = mark.points.last()
-            drawRect(color, Offset(min(start.x,end.x), min(start.y,end.y)), Size(kotlin.math.abs(end.x-start.x), kotlin.math.abs(end.y-start.y)), style = stroke)
+            val left = min(start.x,end.x); val top = min(start.y,end.y)
+            val rectSize = Size(kotlin.math.abs(end.x-start.x), kotlin.math.abs(end.y-start.y))
+            if (mark.filled) drawRect(brush, Offset(left,top), rectSize)
+            drawRect(brush, Offset(left,top), rectSize, style = stroke)
         }
         Tool.CIRCLE -> if (mark.points.size > 1) {
-            val end = mark.points.last(); val r = (start-end).getDistance()
-            drawCircle(color, r, start, style = stroke)
+            val radius = (start-end).getDistance()
+            if (mark.filled) drawCircle(brush, radius, start)
+            drawCircle(brush, radius, start, style = stroke)
         }
-        Tool.TEXT -> Unit
+        Tool.TEXT, Tool.NODE -> Unit
     }
 }
 
