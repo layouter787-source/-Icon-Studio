@@ -417,7 +417,12 @@ private fun IconStudioApp() {
                     selectedNodeMark = -1
                     selectedNode = -1
                     undo.clear(); redo.clear()
-                    File(context.filesDir, "current.iconstudio").delete()
+                    context.getSharedPreferences("icon_studio", 0).edit().remove("project").apply()
+                    File(context.filesDir, "current.iconstudio").writeText(
+                        JSONObject().put("formatVersion", 1).put("layers",
+                            JSONArray().put(JSONObject().put("name", "Camada 1").put("visible", true).put("marks", JSONArray()))
+                        ).toString()
+                    )
                     showNewProjectConfirm = false
                 }) { Text("Criar") }
             },
