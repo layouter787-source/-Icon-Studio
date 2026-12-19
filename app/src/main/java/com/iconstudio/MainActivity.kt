@@ -145,7 +145,7 @@ private fun IconStudioApp() {
         if (uri != null) {
             try {
                 val mime = context.contentResolver.getType(uri)
-                val bitmap = context.contentResolver.openInputStream(uri)?.use { input ->
+                val importedBitmap = context.contentResolver.openInputStream(uri)?.use { input ->
                     if (mime == "image/svg+xml" || uri.toString().endsWith(".svg", true)) {
                         val svg = SVG.getFromInputStream(input)
                         val picture = svg.renderToPicture(1024, 1024)
@@ -154,6 +154,14 @@ private fun IconStudioApp() {
                         }
                     } else BitmapFactory.decodeStream(input)
                 } ?: error("Formato de imagem não suportado")
+                val longest = maxOf(importedBitmap.width, importedBitmap.height)
+                val bitmap = if (longest > 2048) {
+                    val factor = 2048f / longest
+                    Bitmap.createScaledBitmap(importedBitmap,
+                        (importedBitmap.width * factor).toInt().coerceAtLeast(1),
+                        (importedBitmap.height * factor).toInt().coerceAtLeast(1), true
+                    ).also { if (it !== importedBitmap) importedBitmap.recycle() }
+                } else importedBitmap
                 snapshot()
                 val target = layers[activeLayer]
                 val aspect = bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1)
