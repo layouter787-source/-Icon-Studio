@@ -247,6 +247,10 @@ play-store/icon-512.png is the 512 x 512 store artwork.
                         textSize = mark.width * scale
                         typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
                         style = Paint.Style.FILL
+                        if (mark.endColor != null) shader = LinearGradient(
+                            pts[0].x*scale, pts[0].y*scale, (pts[0].x+80f)*scale, pts[0].y*scale,
+                            mark.color.toArgb(), mark.endColor.toArgb(), Shader.TileMode.CLAMP
+                        )
                     }
                     canvas.drawText(mark.text, pts[0].x*scale, pts[0].y*scale, paint)
                     return@markLoop
