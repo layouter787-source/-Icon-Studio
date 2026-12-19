@@ -1,15 +1,10 @@
 package com.iconstudio
 
-import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffXfermode
-import android.graphics.Path as NativePath
 import android.os.Bundle
 import android.util.Base64
-import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -91,6 +86,8 @@ private fun IconStudioApp() {
     var selectedMoveMark by remember { mutableIntStateOf(-1) }
     var moveLastPoint by remember { mutableStateOf(Offset.Zero) }
     var showRenameLayer by remember { mutableStateOf(false) }
+    var showFileMenu by remember { mutableStateOf(false) }
+    var openLayerMenu by remember { mutableIntStateOf(-1) }
     var renameLayerIndex by remember { mutableIntStateOf(-1) }
     var renameLayerDraft by remember { mutableStateOf("") }
     var transparentExport by remember { mutableStateOf(false) }
@@ -191,10 +188,15 @@ private fun IconStudioApp() {
                 }
                 IconButton(onClick = { if (undo.isNotEmpty()) { redo.add(layers.toList()); val s = undo.removeAt(undo.lastIndex); layers.clear(); layers.addAll(s); activeLayer = activeLayer.coerceIn(0, layers.lastIndex) } }) { Icon(Icons.Default.Undo, "Desfazer") }
                 IconButton(onClick = { if (redo.isNotEmpty()) { undo.add(layers.toList()); val s = redo.removeAt(redo.lastIndex); layers.clear(); layers.addAll(s); activeLayer = activeLayer.coerceIn(0, layers.lastIndex) } }) { Icon(Icons.Default.Redo, "Refazer") }
-                IconButton(onClick = { projectFilePicker.launch(arrayOf("application/json", "application/octet-stream")) }) { Icon(Icons.Default.FolderOpen, "Abrir projeto") }
-                IconButton(onClick = { saveProject(); projectFileSaver.launch("IconStudio.iconstudio") }) { Icon(Icons.Default.SaveAs, "Guardar projeto como") }
-                IconButton(onClick = { imagePicker.launch(arrayOf("image/*", "image/svg+xml")) }) { Icon(Icons.Default.AddPhotoAlternate, "Importar imagem ou SVG") }
-                IconButton(onClick = { saveProject() }) { Icon(Icons.Default.Save, "Guardar") }
+                Box {
+                    IconButton(onClick = { showFileMenu = true }) { Icon(Icons.Default.FolderOpen, "Ficheiro") }
+                    DropdownMenu(expanded = showFileMenu, onDismissRequest = { showFileMenu = false }) {
+                        DropdownMenuItem(text = { Text("Abrir projeto") }, onClick = { showFileMenu = false; projectFilePicker.launch(arrayOf("application/json", "application/octet-stream")) })
+                        DropdownMenuItem(text = { Text("Guardar projeto") }, onClick = { showFileMenu = false; saveProject() })
+                        DropdownMenuItem(text = { Text("Guardar como .iconstudio") }, onClick = { showFileMenu = false; saveProject(); projectFileSaver.launch("IconStudio.iconstudio") })
+                        DropdownMenuItem(text = { Text("Importar imagem / SVG") }, onClick = { showFileMenu = false; imagePicker.launch(arrayOf("image/*", "image/svg+xml")) })
+                    }
+                }
                 IconButton(onClick = { showExport = true }) { Icon(Icons.Default.FileDownload, "Exportar") }
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -417,24 +419,24 @@ private fun IconStudioApp() {
                         RadioButton(selected = activeLayer == i, onClick = { activeLayer = i })
                         Text(layer.name, Modifier.weight(1f))
                         IconButton(onClick = { snapshot(); layers[i] = layer.copy(visible = !layer.visible) }) { Icon(if (layer.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff, "Visibilidade") }
-                        IconButton(onClick = { renameLayerIndex = i; renameLayerDraft = layer.name; showRenameLayer = true }) { Icon(Icons.Default.Edit, "Renomear camada") }
-                        IconButton(onClick = {
-                            if (i > 0) {
-                                snapshot()
-                                val item = layers.removeAt(i)
-                                layers.add(i - 1, item)
-                                if (activeLayer == i) activeLayer = i - 1 else if (activeLayer == i - 1) activeLayer = i
+                        Box {
+                            IconButton(onClick = { openLayerMenu = i }) { Icon(Icons.Default.MoreVert, "Mais opções da camada") }
+                            DropdownMenu(expanded = openLayerMenu == i, onDismissRequest = { openLayerMenu = -1 }) {
+                                DropdownMenuItem(text = { Text("Renomear") }, onClick = { openLayerMenu = -1; renameLayerIndex = i; renameLayerDraft = layer.name; showRenameLayer = true })
+                                DropdownMenuItem(text = { Text("Mover para cima") }, enabled = i > 0, onClick = {
+                                    openLayerMenu = -1
+                                    if (i > 0) { snapshot(); val item = layers.removeAt(i); layers.add(i-1,item); if (activeLayer == i) activeLayer=i-1 else if (activeLayer == i-1) activeLayer=i }
+                                })
+                                DropdownMenuItem(text = { Text("Mover para baixo") }, enabled = i < layers.lastIndex, onClick = {
+                                    openLayerMenu = -1
+                                    if (i < layers.lastIndex) { snapshot(); val item = layers.removeAt(i); layers.add(i+1,item); if (activeLayer == i) activeLayer=i+1 else if (activeLayer == i+1) activeLayer=i }
+                                })
+                                DropdownMenuItem(text = { Text("Eliminar") }, enabled = layers.size > 1, onClick = {
+                                    openLayerMenu = -1
+                                    if (layers.size > 1) { snapshot(); layers.removeAt(i); activeLayer = activeLayer.coerceAtMost(layers.lastIndex) }
+                                })
                             }
-                        }, enabled = i > 0) { Icon(Icons.Default.ArrowUpward, "Mover camada para cima") }
-                        IconButton(onClick = {
-                            if (i < layers.lastIndex) {
-                                snapshot()
-                                val item = layers.removeAt(i)
-                                layers.add(i + 1, item)
-                                if (activeLayer == i) activeLayer = i + 1 else if (activeLayer == i + 1) activeLayer = i
-                            }
-                        }, enabled = i < layers.lastIndex) { Icon(Icons.Default.ArrowDownward, "Mover camada para baixo") }
-                        IconButton(onClick = { if (layers.size > 1) { snapshot(); layers.removeAt(i); activeLayer = activeLayer.coerceAtMost(layers.lastIndex) } }) { Icon(Icons.Default.Delete, "Eliminar camada") }
+                        }
                     }
                 }
                 TextButton(onClick = { snapshot(); layers.add(Layer("Camada ${layers.size + 1}", emptyList())); activeLayer = layers.lastIndex }) { Icon(Icons.Default.Add, null); Text("Nova camada") }
@@ -574,35 +576,3 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawMark(mark: Mark
     }
 }
 
-private fun exportPng(context: android.content.Context, layers: List<Layer>, transparent: Boolean) {
-    try {
-        val bitmap = Bitmap.createBitmap(1024, 1024, Bitmap.Config.ARGB_8888)
-        val canvas = android.graphics.Canvas(bitmap)
-        if (!transparent) canvas.drawColor(android.graphics.Color.WHITE)
-        val scale = 1024f / 512f
-        layers.filter { it.visible }.forEach { layer -> layer.marks.forEach { mark ->
-            if (mark.points.isEmpty()) return@forEach
-            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = mark.color.toArgb()
-                strokeWidth = mark.width * scale; style = Paint.Style.STROKE
-                strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
-                if (mark.tool == Tool.ERASER) xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-            }
-            val path = NativePath()
-            val pts = mark.points.map { Offset((it.x - 0f)*scale, (it.y - 0f)*scale) }
-            path.moveTo(pts.first().x, pts.first().y)
-            pts.drop(1).forEach { path.lineTo(it.x, it.y) }
-            when(mark.tool) {
-                Tool.RECT -> if (pts.size > 1) path.addRect(pts.first().x, pts.first().y, pts.last().x, pts.last().y, NativePath.Direction.CW)
-                Tool.CIRCLE -> if (pts.size > 1) { val a=pts.first(); val b=pts.last(); val r=kotlin.math.hypot(a.x-b.x,a.y-b.y); path.addCircle(a.x,a.y,r,NativePath.Direction.CW) }
-                else -> Unit
-            }
-            canvas.drawPath(path, paint)
-            if (pts.size == 1 && (mark.tool == Tool.PEN || mark.tool == Tool.ERASER)) canvas.drawCircle(pts[0].x, pts[0].y, paint.strokeWidth/2, Paint(Paint.ANTI_ALIAS_FLAG).apply { color=paint.color; if (mark.tool == Tool.ERASER) xfermode=PorterDuffXfermode(PorterDuff.Mode.CLEAR) })
-        } }
-        val values = ContentValues().apply { put(MediaStore.Images.Media.DISPLAY_NAME, "IconStudio-${System.currentTimeMillis()}.png"); put(MediaStore.Images.Media.MIME_TYPE, "image/png"); put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/IconStudio") }
-        val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: error("Não foi possível criar o ficheiro")
-        context.contentResolver.openOutputStream(uri)?.use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        Toast.makeText(context, "PNG exportado para Pictures/IconStudio", Toast.LENGTH_LONG).show()
-    } catch (e: Exception) { Toast.makeText(context, "Falha ao exportar: ${e.message}", Toast.LENGTH_LONG).show() }
-}
