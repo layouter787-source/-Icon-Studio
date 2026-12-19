@@ -112,7 +112,7 @@ object AdvancedExport {
                                 val a=pts.first(); val b=pts.last()
                                 append("<circle cx=\"${a.x}\" cy=\"${a.y}\" r=\"${hypot(a.x-b.x,a.y-b.y)}\" fill=\"${if (mark.filled) paintColor else "none"}\" stroke=\"$paintColor\" stroke-width=\"$strokeWidth\"/>")
                             }
-                            Tool.TEXT, Tool.NODE -> Unit
+                            Tool.TEXT, Tool.NODE, Tool.MOVE -> Unit
                         }
                     }
                 }
