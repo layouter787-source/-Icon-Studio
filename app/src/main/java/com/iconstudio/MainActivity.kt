@@ -66,31 +66,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun IconStudioApp() {
     val context = LocalContext.current
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            try {
-                val mime = context.contentResolver.getType(uri)
-                val bitmap = context.contentResolver.openInputStream(uri)?.use { input ->
-                    if (mime == "image/svg+xml" || uri.toString().endsWith(".svg", true)) {
-                        val svg = SVG.getFromInputStream(input)
-                        val picture = svg.renderToPicture(1024, 1024)
-                        Bitmap.createBitmap(1024, 1024, Bitmap.Config.ARGB_8888).also { bmp ->
-                            android.graphics.Canvas(bmp).drawPicture(picture)
-                        }
-                    } else BitmapFactory.decodeStream(input)
-                } ?: error("Formato de imagem não suportado")
-                snapshot()
-                val target = layers[activeLayer]
-                layers[activeLayer] = target.copy(marks = target.marks + Mark(
-                    listOf(Offset(96f, 96f), Offset(416f, 416f)),
-                    Color.White, 1f, Tool.PEN, bitmap = bitmap
-                ))
-                Toast.makeText(context, "Imagem importada para a camada atual", Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                Toast.makeText(context, "Não foi possível importar: ${e.message}", Toast.LENGTH_LONG).show()
-            }
-        }
-    }
     val layers = remember { mutableStateListOf(Layer("Camada 1", emptyList())) }
     LaunchedEffect(Unit) { loadProject(context)?.let { layers.clear(); layers.addAll(it) } }
     var activeLayer by remember { mutableIntStateOf(0) }
@@ -141,6 +116,32 @@ private fun IconStudioApp() {
         root.put("layers", layerArray)
         context.getSharedPreferences("icon_studio", 0).edit().putString("project", root.toString()).apply()
         Toast.makeText(context, "Projeto guardado neste dispositivo", Toast.LENGTH_SHORT).show()
+    }
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val mime = context.contentResolver.getType(uri)
+                val bitmap = context.contentResolver.openInputStream(uri)?.use { input ->
+                    if (mime == "image/svg+xml" || uri.toString().endsWith(".svg", true)) {
+                        val svg = SVG.getFromInputStream(input)
+                        val picture = svg.renderToPicture(1024, 1024)
+                        Bitmap.createBitmap(1024, 1024, Bitmap.Config.ARGB_8888).also { bmp ->
+                            android.graphics.Canvas(bmp).drawPicture(picture)
+                        }
+                    } else BitmapFactory.decodeStream(input)
+                } ?: error("Formato de imagem não suportado")
+                snapshot()
+                val target = layers[activeLayer]
+                layers[activeLayer] = target.copy(marks = target.marks + Mark(
+                    listOf(Offset(96f, 96f), Offset(416f, 416f)),
+                    Color.White, 1f, Tool.PEN, bitmap = bitmap
+                ))
+                Toast.makeText(context, "Imagem importada para a camada atual", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Toast.makeText(context, "Não foi possível importar: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     MaterialTheme(colorScheme = lightColorScheme(primary = Color(0xFF2563EB), background = Color(0xFFF3F5F8), surface = Color.White)) {
