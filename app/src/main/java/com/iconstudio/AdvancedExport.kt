@@ -52,7 +52,7 @@ object AdvancedExport {
             val svg = buildString {
                 append("""<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 512 512">""")
-                if (filter == IconFilter.ORIGINAL) append("<rect width=\"512\" height=\"512\" fill=\"#ffffff\"/>")
+                append("<rect width=\"512\" height=\"512\" fill=\"#ffffff\"/>")
                 val filterName = when (filter) {
                     IconFilter.ORIGINAL -> ""
                     IconFilter.GRAYSCALE -> "grayscale(1)"
