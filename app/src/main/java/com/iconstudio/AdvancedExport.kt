@@ -170,7 +170,6 @@ object AdvancedExport {
     private fun render(layers: List<Layer>, transparent: Boolean, filter: IconFilter): Bitmap {
         val bitmap = Bitmap.createBitmap(1024, 1024, Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(bitmap)
-        if (!transparent) canvas.drawColor(Color.WHITE)
         val scale = 2f
         layers.filter { it.visible }.forEach { layer ->
             layer.marks.forEach markLoop@{ mark ->
@@ -209,7 +208,16 @@ object AdvancedExport {
                 val path = android.graphics.Path()
                 val first = pts.first()
                 path.moveTo(first.x*scale, first.y*scale)
-                pts.drop(1).forEach { path.lineTo(it.x*scale, it.y*scale) }
+                if (mark.tool == Tool.BEZIER && pts.size > 2) {
+                    for (i in 1 until pts.size) {
+                        val previous = pts[i-1]; val current = pts[i]
+                        path.quadTo(previous.x*scale, previous.y*scale,
+                            (previous.x+current.x)*scale/2f, (previous.y+current.y)*scale/2f)
+                    }
+                    path.lineTo(pts.last().x*scale, pts.last().y*scale)
+                } else {
+                    pts.drop(1).forEach { path.lineTo(it.x*scale, it.y*scale) }
+                }
                 when (mark.tool) {
                     Tool.RECT -> if (pts.size > 1) {
                         val a=pts.first(); val b=pts.last()
@@ -238,7 +246,21 @@ object AdvancedExport {
                 }
             }
         }
+        if (!transparent) {
+            val flattened = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+            val backgroundCanvas = android.graphics.Canvas(flattened)
+            backgroundCanvas.drawColor(Color.WHITE)
+            backgroundCanvas.drawBitmap(bitmap, 0f, 0f, Paint(Paint.ANTI_ALIAS_FLAG))
+            bitmap.recycle()
+            return applyFilter(flattened, filter)
+        }
         if (filter != IconFilter.ORIGINAL) {
+            return applyFilter(bitmap, filter)
+        }
+        return bitmap
+    }
+
+    private fun applyFilter(bitmap: Bitmap, filter: IconFilter): Bitmap {
             val matrix = ColorMatrix()
             when (filter) {
                 IconFilter.GRAYSCALE -> matrix.setSaturation(0f)
@@ -262,8 +284,6 @@ object AdvancedExport {
             })
             bitmap.recycle()
             return filtered
-        }
-        return bitmap
     }
 
     private fun save(context: Context, name: String, mime: String, folder: String, bytes: ByteArray) {
