@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import java.io.ByteArrayOutputStream
+import java.io.File
 import org.json.JSONObject
 import kotlin.math.min
 import com.caverock.androidsvg.SVG
@@ -134,8 +135,9 @@ private fun IconStudioApp() {
         }
         root.put("formatVersion", 1)
         root.put("layers", layerArray)
-        context.getSharedPreferences("icon_studio", 0).edit().putString("project", root.toString()).apply()
-        Toast.makeText(context, "Projeto guardado neste dispositivo", Toast.LENGTH_SHORT).show()
+        runCatching { File(context.filesDir, "current.iconstudio").writeText(root.toString()) }
+            .onSuccess { Toast.makeText(context, "Projeto guardado neste dispositivo", Toast.LENGTH_SHORT).show() }
+            .onFailure { Toast.makeText(context, "Não foi possível guardar: ${it.message}", Toast.LENGTH_LONG).show() }
     }
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -170,7 +172,8 @@ private fun IconStudioApp() {
 
     val projectFileSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) runCatching {
-            val raw = context.getSharedPreferences("icon_studio", 0).getString("project", null) ?: error("Guarda o projeto primeiro")
+            val projectFile = File(context.filesDir, "current.iconstudio")
+            val raw = projectFile.takeIf { it.exists() }?.readText() ?: error("Guarda o projeto primeiro")
             context.contentResolver.openOutputStream(uri)?.use { it.write(raw.toByteArray(Charsets.UTF_8)) }
                 ?: error("Não foi possível escrever o projeto")
             Toast.makeText(context, "Projeto exportado", Toast.LENGTH_SHORT).show()
@@ -181,7 +184,7 @@ private fun IconStudioApp() {
             val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                 ?: error("Ficheiro vazio")
             JSONObject(raw).getJSONArray("layers")
-            context.getSharedPreferences("icon_studio", 0).edit().putString("project", raw).apply()
+            File(context.filesDir, "current.iconstudio").writeText(raw)
             val loaded = loadProject(context) ?: error("Projeto inválido")
             layers.clear(); layers.addAll(loaded); activeLayer = 0
             undo.clear(); redo.clear()
@@ -528,7 +531,10 @@ private fun IconStudioApp() {
 
 private fun loadProject(context: android.content.Context): List<Layer>? {
     return try {
-        val raw = context.getSharedPreferences("icon_studio", 0).getString("project", null) ?: return null
+        val projectFile = File(context.filesDir, "current.iconstudio")
+        val legacyRaw = context.getSharedPreferences("icon_studio", 0).getString("project", null)
+        val raw = if (projectFile.exists()) projectFile.readText() else legacyRaw ?: return null
+        if (!projectFile.exists() && legacyRaw != null) projectFile.writeText(legacyRaw)
         val arr = JSONObject(raw).getJSONArray("layers")
         buildList {
             for (i in 0 until arr.length()) {
