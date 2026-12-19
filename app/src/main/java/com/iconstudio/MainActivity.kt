@@ -21,6 +21,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -37,6 +39,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke as DrawStroke
@@ -52,8 +56,8 @@ import org.json.JSONObject
 import kotlin.math.min
 import com.caverock.androidsvg.SVG
 
-enum class Tool { PEN, LINE, RECT, CIRCLE, ERASER, TEXT }
-data class Mark(val points: List<Offset>, val color: Color, val width: Float, val tool: Tool, val text: String? = null, val bitmap: Bitmap? = null)
+enum class Tool { PEN, LINE, RECT, CIRCLE, ERASER, TEXT, BEZIER, NODE }
+data class Mark(val points: List<Offset>, val color: Color, val width: Float, val tool: Tool, val text: String? = null, val bitmap: Bitmap? = null, val endColor: Color? = null, val filled: Boolean = false)
 data class Layer(val name: String, val marks: List<Mark>, val visible: Boolean = true)
 
 class MainActivity : ComponentActivity() {
@@ -79,6 +83,11 @@ private fun IconStudioApp() {
     var showTextDialog by remember { mutableStateOf(false) }
     var textDraft by remember { mutableStateOf("Texto") }
     var textSize by remember { mutableFloatStateOf(32f) }
+    var gradientEnabled by remember { mutableStateOf(false) }
+    var secondaryColor by remember { mutableStateOf(Color(0xFF2563EB)) }
+    var fillShapes by remember { mutableStateOf(false) }
+    var selectedNodeMark by remember { mutableIntStateOf(-1) }
+    var selectedNode by remember { mutableIntStateOf(-1) }
     var transparentExport by remember { mutableStateOf(false) }
     var selectedFilter by remember { mutableStateOf(IconFilter.ORIGINAL) }
     var showGrid by remember { mutableStateOf(false) }
@@ -181,24 +190,54 @@ private fun IconStudioApp() {
                 IconButton(onClick = { saveProject() }) { Icon(Icons.Default.Save, "Guardar") }
                 IconButton(onClick = { showExport = true }) { Icon(Icons.Default.FileDownload, "Exportar") }
             }
-            Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Tool.entries.forEach { t ->
                     val selected = tool == t
                     FilledTonalButton(onClick = { tool = t; if (t == Tool.TEXT) showTextDialog = true }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp), colors = ButtonDefaults.filledTonalButtonColors(containerColor = if (selected) Color(0xFFDBEAFE) else Color.White, contentColor = if (selected) Color(0xFF1D4ED8) else Color(0xFF475467))) {
-                        Icon(when(t) { Tool.PEN -> Icons.Default.Edit; Tool.LINE -> Icons.Default.ShowChart; Tool.RECT -> Icons.Default.Rectangle; Tool.CIRCLE -> Icons.Default.Circle; Tool.ERASER -> Icons.Default.AutoFixNormal; Tool.TEXT -> Icons.Default.TextFields }, null, Modifier.size(17.dp))
-                        Spacer(Modifier.width(4.dp)); Text(when(t) { Tool.PEN -> "Traço"; Tool.LINE -> "Linha"; Tool.RECT -> "Retângulo"; Tool.CIRCLE -> "Círculo"; Tool.ERASER -> "Borracha"; Tool.TEXT -> "Texto" }, fontSize = 11.sp)
+                        Icon(when(t) { Tool.PEN -> Icons.Default.Edit; Tool.LINE -> Icons.Default.ShowChart; Tool.RECT -> Icons.Default.Rectangle; Tool.CIRCLE -> Icons.Default.Circle; Tool.ERASER -> Icons.Default.AutoFixNormal; Tool.TEXT -> Icons.Default.TextFields; Tool.BEZIER -> Icons.Default.Gesture; Tool.NODE -> Icons.Default.ControlPoint }, null, Modifier.size(17.dp))
+                        Spacer(Modifier.width(4.dp)); Text(when(t) { Tool.PEN -> "Traço"; Tool.LINE -> "Linha"; Tool.RECT -> "Retângulo"; Tool.CIRCLE -> "Círculo"; Tool.ERASER -> "Borracha"; Tool.TEXT -> "Texto"; Tool.BEZIER -> "Curva"; Tool.NODE -> "Nós" }, fontSize = 11.sp)
                     }
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp).background(Color(0xFFE6EAF0), RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.fillMaxHeight().aspectRatio(1f).background(Color.White, RoundedCornerShape(5.dp)).pointerInput(tool, color, brushSize, activeLayer, zoom) {
+                Canvas(Modifier.fillMaxHeight().aspectRatio(1f).background(Color.White, RoundedCornerShape(5.dp)).pointerInput(tool, color, brushSize, activeLayer, zoom, gradientEnabled, secondaryColor, fillShapes) {
                     detectDragGestures(onDragStart = { p ->
-                        val q = Offset(p.x * 512f / size.width, p.y * 512f / size.height)
-                        activeMark = Mark(listOf(q), if (tool == Tool.ERASER) Color.Transparent else color, if (tool == Tool.ERASER) brushSize*2.5f else brushSize, tool)
+                        var q = Offset(p.x * 512f / size.width, p.y * 512f / size.height)
+                        q = Offset((q.x - 256f) / zoom + 256f, (q.y - 256f) / zoom + 256f)
+                        if (tool == Tool.NODE) {
+                            val marks = layers[activeLayer].marks
+                            val index = marks.indexOfLast { it.tool == Tool.BEZIER || it.tool == Tool.PEN || it.tool == Tool.LINE }
+                            if (index >= 0) {
+                                val nearest = marks[index].points.indices.minByOrNull { marks[index].points[it].minus(q).getDistance() } ?: -1
+                                if (nearest >= 0 && marks[index].points[nearest].minus(q).getDistance() < 36f) {
+                                    snapshot()
+                                    selectedNodeMark = index
+                                    selectedNode = nearest
+                                }
+                            }
+                        } else if (tool != Tool.TEXT) {
+                            activeMark = Mark(listOf(q), if (tool == Tool.ERASER) Color.Transparent else color,
+                                if (tool == Tool.ERASER) brushSize*2.5f else brushSize, tool,
+                                endColor = if (gradientEnabled) secondaryColor else null, filled = fillShapes)
+                        }
                     }, onDrag = { change, _ ->
-                        val q = Offset(change.position.x * 512f / size.width, change.position.y * 512f / size.height)
-                        activeMark = activeMark?.let { it.copy(points = it.points + q) }
-                    }, onDragEnd = { finishMark() })
+                        var q = Offset(change.position.x * 512f / size.width, change.position.y * 512f / size.height)
+                        q = Offset((q.x - 256f) / zoom + 256f, (q.y - 256f) / zoom + 256f)
+                        if (tool == Tool.NODE && selectedNodeMark >= 0 && selectedNode >= 0) {
+                            val oldLayer = layers[activeLayer]
+                            val oldMark = oldLayer.marks[selectedNodeMark]
+                            val pts = oldMark.points.toMutableList()
+                            pts[selectedNode] = q
+                            val newMarks = oldLayer.marks.toMutableList()
+                            newMarks[selectedNodeMark] = oldMark.copy(points = pts)
+                            layers[activeLayer] = oldLayer.copy(marks = newMarks)
+                        } else {
+                            activeMark = activeMark?.let { it.copy(points = it.points + q) }
+                        }
+                    }, onDragEnd = {
+                        if (tool == Tool.NODE) { selectedNodeMark = -1; selectedNode = -1 }
+                        else finishMark()
+                    })
                 }) {
                     val sx = size.width / 512f
                     val sy = size.height / 512f
@@ -236,6 +275,26 @@ private fun IconStudioApp() {
                     Slider(value = brushSize, onValueChange = { brushSize = it }, valueRange = 1f..36f, modifier = Modifier.weight(1f))
                     Text("${brushSize.toInt()} px", fontSize = 11.sp)
                 }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = gradientEnabled, onCheckedChange = { gradientEnabled = it })
+                        Text("Gradiente", fontSize = 11.sp)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = fillShapes, onCheckedChange = { fillShapes = it })
+                        Text("Preencher formas", fontSize = 11.sp)
+                    }
+                }
+                if (gradientEnabled) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Cor final", fontSize = 11.sp, color = Color(0xFF667085))
+                    Spacer(Modifier.width(8.dp))
+                    palette.forEach { c ->
+                        Box(Modifier.padding(end = 6.dp).size(22.dp)
+                            .background(c, CircleShape)
+                            .border(if (secondaryColor == c) 2.dp else 1.dp, if (secondaryColor == c) Color(0xFF2563EB) else Color(0xFFD0D5DD), CircleShape)
+                            .clickable { secondaryColor = c })
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     palette.forEach { c -> Box(Modifier.size(1.dp)) }
                 }
@@ -259,7 +318,8 @@ private fun IconStudioApp() {
                         snapshot()
                         val layer = layers[activeLayer]
                         layers[activeLayer] = layer.copy(marks = layer.marks + Mark(
-                            listOf(Offset(64f, 256f)), color, textSize, Tool.TEXT, text = textDraft
+                            listOf(Offset(64f, 256f)), color, textSize, Tool.TEXT, text = textDraft,
+                            endColor = if (gradientEnabled) secondaryColor else null
                         ))
                     }
                     showTextDialog = false
