@@ -52,9 +52,9 @@ import org.json.JSONObject
 import kotlin.math.min
 import com.caverock.androidsvg.SVG
 
-private enum class Tool { PEN, LINE, RECT, CIRCLE, ERASER, TEXT }
-private data class Mark(val points: List<Offset>, val color: Color, val width: Float, val tool: Tool, val text: String? = null, val bitmap: Bitmap? = null)
-private data class Layer(val name: String, val marks: List<Mark>, val visible: Boolean = true)
+enum class Tool { PEN, LINE, RECT, CIRCLE, ERASER, TEXT }
+data class Mark(val points: List<Offset>, val color: Color, val width: Float, val tool: Tool, val text: String? = null, val bitmap: Bitmap? = null)
+data class Layer(val name: String, val marks: List<Mark>, val visible: Boolean = true)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
