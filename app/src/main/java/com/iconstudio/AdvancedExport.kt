@@ -293,7 +293,7 @@ play-store/icon-512.png is the 512 x 512 store artwork.
                         path.reset()
                         path.addCircle(a.x*scale, a.y*scale, hypot(a.x-b.x,a.y-b.y)*scale, android.graphics.Path.Direction.CW)
                     }
-                    Tool.TEXT, Tool.NODE -> Unit
+                    Tool.TEXT, Tool.NODE, Tool.MOVE -> Unit
                     else -> Unit
                 }
                 if (mark.filled && (mark.tool == Tool.RECT || mark.tool == Tool.CIRCLE)) {
